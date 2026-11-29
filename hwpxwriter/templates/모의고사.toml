@@ -110,6 +110,7 @@ label_2 = "단 답 형"
 title_size = 42               # 첫 쪽 '수학 영역'
 header_title_size = 30        # 둘째 쪽부터 머리말 '수학 영역'
 period_size = 21              # '제 2 교시'
+page_ratio = 75               # 머리말 큰 쪽 번호 장평 (2028 원본 숫자 너비에 맞춤, 2027 은 90)
 column_line_width = "0.4 mm"  # 가운데 세로선
 check_box = true              # 끝 단 아래 '※ 확인 사항' 상자
 slots = 2                     # 한 단을 몇 칸으로 나눌지
