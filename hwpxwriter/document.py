@@ -151,6 +151,7 @@ class Theme:
     equation_font: str = "HancomEQN"  # 한글 수식 글꼴 (옛 모양: HYhwpEQ)
     equation_size: float | None = None  # 수식 글자 크기 pt (None = 주변 글자 크기)
     equation_margin: tuple[float, float] = (0.2, 0.2)  # 글 속 수식 바깥 여백 왼쪽·오른쪽 (mm)
+    equation_style: str = ""  # "수능" = 평가원 문제지처럼 = 뒤·첨자 앞 간격, cases 줄 간격
     choice_symbols: tuple[str, ...] = ("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩")
     bullet_color: str | None = None  # 글머리표 색
     display_align: str = "center"  # $$수식$$ 정렬
@@ -572,7 +573,7 @@ class HwpxDocument:
         return replace(cs, **updates) if updates else cs
 
     def _equation_xml(self, latex: str, char: CharStyle) -> str:
-        eq = latex_to_hwp(latex)
+        eq = latex_to_hwp(latex, self.theme.equation_style)
         for w in eq.warnings:
             self.warnings.append(f"수식 ${latex}$: {w}")
         if not eq.script:
@@ -630,7 +631,7 @@ class HwpxDocument:
         total = 0.0
         for run in _as_runs(content):
             if run.equation:
-                eq = latex_to_hwp(run.text)
+                eq = latex_to_hwp(run.text, self.theme.equation_style)
                 total += eq.width * 1.08 + 0.3
             else:
                 total += sum(_letter_w(c, upright=True) for c in run.text)

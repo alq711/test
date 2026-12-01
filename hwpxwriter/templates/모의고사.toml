@@ -48,6 +48,8 @@ size = 11
 display_align = "left"
 margin = [0.4, 0.7]           # 글 속 수식 왼쪽·오른쪽 바깥 여백 (mm, 원본: 수식 뒤 글자까지 0.57 mm)
 display_space = 4             # 가운데 수식 줄 위·아래로 더 띄움 (원본: 글 줄과 수식 사이 흰 틈 6.5 mm)
+style = "수능"                # 평가원 손 간격: '=' 뒤·첨자 앞·+− 앞 0.5 mm, x² 든 괄호는 큰 괄호,
+                              # cases 는 줄 사이 9 mm·중괄호 뒤 3.8 mm·열 사이 4.8 mm ("" = 한글 기본)
 
 [choices]
 space_before = 2.7             # 문제 글 ~ 보기 ①~⑤ (mm)

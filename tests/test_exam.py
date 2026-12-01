@@ -165,3 +165,43 @@ def test_short_answer_label_box_is_narrower():
         return int(re.search(r'<hp:cellSz width="(\d+)"', tc).group(1))
     assert box_width("5지선다형") == units.mm(39)
     assert box_width("단답형") == units.mm(28)  # 원본 2028: 단답형 상자가 더 좁다
+
+
+def test_suneung_equation_spacing():
+    """평가원 원본과 겹쳐 맞춘 수식 손 간격 (2026-12-01, 한글 2022 로 확인)."""
+    from hwpxwriter.latex import latex_to_hwp
+
+    s = lambda tex: latex_to_hwp(tex, "수능").script  # noqa: E731
+    # 기본 모양은 그대로
+    assert latex_to_hwp("a_4=4a_2").script == "a _{4} = 4 a _{2}"
+    assert s("a_4=4a_2") == "a _{`4} =` 4 a _{`2}"
+    assert s(r"\lim_{x\to 1}(f(x)+5)=2f(1)") == (
+        "lim _{x `-> ` 1} left ( f `left ( x right ) `+ 5 right ) `=` 2 f `left ( 1 right )")
+    assert s("(x^2-1)(2x+5)") == "left ( x ^{`2} - 1 right ) left ( 2 x `+ 5 right )"
+    assert s("y=f(x)") == "y = f `left ( x right )"  # 짧은 식은 = 뒤를 띄우지 않음
+    assert s("-x+1") == "- x `+ 1"  # 단항 부호는 그대로
+    # 첨자 안 괄호는 보통 괄호
+    assert "^{`{1} over {6} ( x `+ a `+ b )}" in s(r"3^{\frac16(x+a+b)}")
+    # 분수가 든 큰 괄호는 안쪽 여백
+    assert s(r"\left(3^{\frac32}\times\sqrt3\right)") == "left ( `3 ^{`{3} over {2}} times sqrt {3} `` right )"
+
+
+def test_suneung_cases_layout():
+    from hwpxwriter.latex import latex_to_hwp
+
+    eq = latex_to_hwp(r"\begin{cases}3^{\frac16 x}-a & (x\le 0)\\ 6\log_3 x-b & (x>0)\end{cases}", "수능")
+    # 줄 사이 빈 줄, 중괄호 뒤 ````, 열 사이 ~~`, 낮은 칸에 보이지 않는 높이
+    assert eq.script.startswith("cases{```` 3 ^{")
+    assert " # & # ```` 6 `log _{`3} x" in eq.script
+    assert "& ~~` left ( x leq 0 right ) {} ^{{~} atop {~}} #" in eq.script
+    assert eq.script.endswith("& ~~` left ( x > 0 right )}")
+    plain = latex_to_hwp(r"\begin{cases}a & b\\ c & d\end{cases}")
+    assert plain.script == "cases{a & b # c & d}"
+    assert eq.ascent > 1.5
+
+
+def test_exam_template_uses_suneung_equations():
+    from hwpxwriter.textbook import load_template
+
+    assert load_template("모의고사").theme.equation_style == "수능"
+    assert load_template("문제집").theme.equation_style == ""
