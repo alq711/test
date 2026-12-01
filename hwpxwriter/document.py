@@ -220,6 +220,7 @@ class BoxStyle:
     title_color: str = "#FFFFFF"
     label_color: str = "#2E74B5"
     padding: float = 3.0  # mm
+    padding_bottom: float | None = None  # mm, 아래 안쪽 여백 (None = padding 보다 4pt 작게)
     title_size: float | None = None  # pt (None = 본문 크기)
 
 
@@ -1283,7 +1284,9 @@ class HwpxDocument:
             row += 1
         rows_xml.append(
             "<hp:tr>"
-            + self._cell_xml(row, 0, width, paras, content_bf_id, margin=(pad, pad, pad, max(pad - units.pt(4), 0)),
+            + self._cell_xml(row, 0, width, paras, content_bf_id,
+                             margin=(pad, pad, pad, units.mm(st.padding_bottom) if st.padding_bottom is not None
+                                     else max(pad - units.pt(4), 0)),
                              vert_align="TOP")
             + "</hp:tr>"
         )

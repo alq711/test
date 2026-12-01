@@ -53,6 +53,7 @@ _EXAM_KEYS = {"위": "top_text", "top": "top_text", "교시": "period", "period"
               "notice": "notice"}
 _LABEL_DIRECTIVES = {"5지선다형": "5지선다형", "오지선다형": "5지선다형", "선다형": "5지선다형", "단답형": "단답형"}
 _SUBJECT_DIRECTIVES = {"선택과목", "과목", "subject"}
+_COND_ITEM = re.compile(r"^\s*(\([가-하]\)|[ㄱ-ㅎ]\.)\s*(.*)$", re.S)
 _BIG_WORDS = {"크게", "큰", "1단", "전체", "full", "big"}
 
 
@@ -68,6 +69,7 @@ class ExamStyle:
     label_1: str = "5 지 선 다 형"  # 5지선다형 상자 글 (2028 예시문항은 글자 사이를 띄움)
     label_2: str = "단 답 형"
     check_title: str = "확인 사항"
+    check_mark: str = "*"  # 확인 사항 앞 표 (원본 2023~2028 모두 '*')
     check_items: tuple[str, ...] = ("답안지의 해당란에 필요한 내용을 정확히 기입(표기)했는지 확인하시오.",)
     check_next: str = "이어서, 「선택과목({subject})」 문제가 제시되오니, 자신이 선택한 과목인지 확인하시오."
     check_box: bool = True  # 공통·선택과목 끝에 확인 사항 상자
@@ -139,7 +141,12 @@ class ExamStyle:
     first_slack: float = 1.5  # 첫 쪽 왼쪽 단에서 더 비워 둘 높이 (칸이 다음 단으로 밀리지 않게)
     label_box: tuple[float, float] = (39, 8.3)  # '5지선다형' 상자
     label_gap: float = 7  # 상자 아래 ~ 문제
-    check_height: float = 36.2  # 확인 사항 상자 높이
+    check_height: float = 23  # 확인 사항 상자 높이 (항목 1개, 2028 원본 실측)
+    check_item_height: float = 13.2  # 항목이 하나 늘 때마다 더할 높이
+    check_pad: float = 2.5  # 상자 안 왼쪽·오른쪽 여백
+    cond_hang: float = 8.8  # 조건 상자 '(가) ' 내어쓰기 (원본 실측)
+    cond_space_before: float = 4.2  # 조건 상자 위 빈 공간 (원본: 앞 줄과 상자 사이가 한 줄 + 4 mm 쯤)
+    cond_space_after: float = 5  # 조건 상자 아래 빈 공간
     page_box: tuple[float, float] = (18, 7.8)  # 꼬리말 '1/20' 칸
     page_box_gap: float = 5.2  # 본문 아래 ~ 쪽 번호 칸
 
@@ -383,7 +390,7 @@ class ExamPaper(Textbook):
         none_bf = doc.styles.border(BorderFill())
         rows = []
         if check:
-            box_h = units.mm(x.check_height)
+            box_h = units.mm(x.check_height + x.check_item_height * max(len(check) - 2, 0))
             body_h = max(height - box_h, units.mm(5))
             rows.append("<hp:tr>" + doc._cell_xml(0, 0, width, slot.paras, none_bf, margin=(0, 0, top, 0),
                                                   vert_align="TOP", height=body_h) + "</hp:tr>")
@@ -433,7 +440,7 @@ class ExamPaper(Textbook):
     # -- 확인 사항 ---------------------------------------------------------
     def _check_paras(self, doc: HwpxDocument, next_subject: str | None) -> list[_Paragraph]:
         x = self.x
-        width = doc.column_width - units.mm(8)
+        width = doc.column_width - units.mm(2 * x.check_pad)
         char = self._char(doc, x.check_font, x.check_size, x.check_ratio)
         strong = self._char(doc, x.check_strong_font, x.check_size, x.check_ratio)
         bullet = self._char(doc, x.check_bullet_font, x.check_size, x.check_ratio)
@@ -443,7 +450,7 @@ class ExamPaper(Textbook):
             items.append(x.check_next.replace("{subject}", next_subject))
         paras = []
         with doc._capture(width) as cps:
-            xml = self._runs(doc, char, "※ " + x.check_title)
+            xml = self._runs(doc, char, (x.check_mark + " " if x.check_mark else "") + x.check_title)
             doc._append(ParaStyle(align="LEFT", line_spacing=150), 0, xml, "")
             for item in items:
                 m = re.match(r"^(.*?)「(.*?)」(.*)$", item)
@@ -463,7 +470,7 @@ class ExamPaper(Textbook):
         line = Line("SOLID", "0.12 mm", "#000000")
         box_bf = doc.styles.border(BorderFill(line, line, line, line))
         none_bf = doc.styles.border(BorderFill())
-        pad = units.mm(4)
+        pad = units.mm(self.x.check_pad)
         inner = doc._cell_xml(0, 0, width, paras, box_bf, margin=(pad, pad, units.mm(2), units.mm(2)),
                               vert_align="TOP", height=height)
         tbl = doc._table_xml([f"<hp:tr>{inner}</hp:tr>"], 1, width, height, box_bf, in_margin=(0, 0, 0, 0))
@@ -553,6 +560,35 @@ class ExamPaper(Textbook):
         if title and "top_text" not in changes:
             changes["top_text"] = title
         self.x = replace(self.x, **changes)
+
+    def quote(self, doc: HwpxDocument, lines: list[str], inline) -> bool:
+        """'> (가) …' 인용 = 시험지의 조건 상자. 테두리 상자 안에 (가)·(나)·ㄱ. 내어쓰기."""
+        items: list[str] = []
+        for line in lines:
+            if not line.strip():
+                items.append("")
+            elif items and items[-1] and not _COND_ITEM.match(line):
+                items[-1] += "\n" + line
+            else:
+                items.append(line)
+        items = [t for t in items if t.strip()]
+        style = self.t.boxes["조건"].style if "조건" in self.t.boxes else None
+        hang = units.mm(self.x.cond_hang)
+        if self.x.cond_space_before:
+            doc.add_spacer(self.x.cond_space_before)
+        with doc.box(style=style):
+            for text in items:
+                m = _COND_ITEM.match(text)
+                if m:
+                    with doc.indented(hang):
+                        doc.set_paragraph_prefix([Run(m.group(1)), Run(" ")], hang=hang)
+                        self._render(doc, m.group(2))
+                        doc.flush_prefix()
+                else:
+                    self._render(doc, text)
+        if self.x.cond_space_after:
+            doc.add_spacer(self.x.cond_space_after)
+        return True
 
     # -- 문제 ---------------------------------------------------------------
     def render_problem(self, doc: HwpxDocument, title: str, lines: list[str], inline) -> None:

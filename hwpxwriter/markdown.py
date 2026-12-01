@@ -591,7 +591,9 @@ def render_markdown(doc: "HwpxDocument", text: str, *, base_dir: Path, handler: 
             while i < n and lines[i].strip() and (_QUOTE.match(lines[i]) or not _starts_block(lines[i], None)):
                 quote.append(_QUOTE.sub("", lines[i], count=1))
                 i += 1
-            _render_quote(doc, quote, inline)
+            hook = getattr(handler, "quote", None)
+            if hook is None or not hook(doc, quote, inline):
+                _render_quote(doc, quote, inline)
             continue
 
         # 목록

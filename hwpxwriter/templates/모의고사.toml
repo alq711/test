@@ -89,11 +89,12 @@ border_width = "0.12 mm"
 title_color = "#000000"
 padding = 3
 
-[box."조건"]                  # (가) (나) 조건 상자
+[box."조건"]                  # (가) (나) 조건 상자. 문제 글 안의 '> (가) …' 인용도 이 상자로
 kind = "plain"
 border_color = "#000000"
 border_width = "0.12 mm"
-padding = 3
+padding = 3.4
+padding_bottom = 3
 
 # ------------------------------------------------------------
 #  시험지 모양 ([exam]). 빈 항목은 기본값(평가원 원본 실측)

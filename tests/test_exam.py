@@ -126,3 +126,12 @@ def test_fixed_layout_2027_with_subject():
     assert common[20] == (7, 1, 0) and common[21] == (8, 0, 0) and common[22] == (8, 1, 0)
     sub = [s[1:] for s in seen[22:]]
     assert sub == [(p, c, 0) for p in (1, 2, 3, 4) for c in (0, 1)]
+
+
+def test_quote_becomes_condition_box():
+    md = _exam(1).replace("문제 1 의 값은? [2점]", "다음 조건을 만족시킨다.\n\n> (가) $a=1$\n>\n> (나) $b=2$ 이고\n> 길게 이어진다.\n\n값은? [2점]")
+    sec, _ = _section(build_textbook(md, template="모의고사"))
+    i = sec.find("(가)")
+    tbl = sec.rfind("<hp:tbl ", 0, i)
+    assert tbl != -1 and sec.find("(나)", i) < sec.find("</hp:tbl>", tbl)  # (가)·(나) 같은 상자 안
+    assert "길게 이어진다." in sec
