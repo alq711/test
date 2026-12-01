@@ -153,7 +153,7 @@ def _letter_w(ch: str, upright: bool = False) -> float:
     return 0.5
 
 
-_KIND_W = {"bin": 0.62 + 0.36, "rel": 0.7 + 0.5, "punct": 0.3 + 0.2}
+_KIND_W = {"bin": 0.62 + 0.36, "rel": 0.7 + 0.5, "punct": 0.3 + 0.1}
 _GLYPH_W = {"->": 1.1, "<-": 1.1, "<->": 1.3, "Rightarrow": 1.1, "Leftarrow": 1.1, "LRARROW": 1.3,
             "mapsto": 1.1, "EXARROW": 1.2, "~|~": 0.6, "cdots": 1.0, "ldots": 1.0, "inf": 0.75,
             "VERT": 0.35, "LBRACE": 0.45, "RBRACE": 0.45, "LANGLE": 0.4, "RANGLE": 0.4,
@@ -184,16 +184,34 @@ class Equation:
     warnings: list[str] = field(default_factory=list)
 
     def size(self, base_unit: int) -> tuple[int, int, int]:
-        """(너비, 높이, baseLine%) — base_unit 은 1/100 pt (10pt = 1000)."""
-        a = max(self.ascent, 0.78)
-        d = max(self.descent, 0.22)
-        width = round((self.width * 1.08 + 0.15) * base_unit)
+        """(너비, 높이, baseLine%) — base_unit 은 1/100 pt (10pt = 1000).
+
+        한글은 불러올 때 수식 크기를 다시 계산하지 않고 저장된 값을 그대로
+        줄 높이에 쓴다. 그래서 한글 2022 가 실제로 계산한 값(글자 하나 =
+        높이 0.968em, baseLine 87%)에 맞춰 보정한다.
+        """
+        a = max(self.ascent + 0.06, 0.84)
+        d = self.descent
+        d = d - 0.13 * min(max((0.6 - d) / 0.15, 0.0), 1.0)
+        d = max(d, 0.13)
+        width = round((self.width * 1.044 - 0.06) * base_unit)
         height = round((a + d) * base_unit)
         return max(width, 100), max(height, 100), round(a / (a + d) * 100)
 
 
 class LatexError(ValueError):
     pass
+
+
+# 수능 문제지 모양 간격 (latex_to_hwp(style="suneung") 동안만 켜짐).
+# 평가원 2028 예시문항 PDF 를 한글 2022 출력과 글자 쌍마다 비교해 찾은 손 간격:
+#   '=' 뒤, 첨자 앞, 보통 글자 뒤 +·− 앞, 숫자 뒤 함수 이름 앞, 글자 뒤 괄호 앞에 ` (11pt 에서 0.48 mm),
+#   괄호는 left ( … right ) (원본 괄호는 11.3pt, x² 이 들면 13pt; 첨자 안은 보통 괄호),
+#   분수가 든 큰 괄호는 안쪽 여백,
+#   cases 는 줄 사이 빈 줄(원본 줄 간격 9 mm), 중괄호 뒤 ````, 열 사이 ~~`.
+_SUNEUNG = False
+_DEPTH = 0  # 첨자 안 깊이 (첨자 안 괄호는 원본도 보통 괄호)
+_Q = 0.124  # ` 한 칸 (em)
 
 
 # ---------------------------------------------------------------------------
@@ -314,12 +332,22 @@ class _Parser:
                 return atoms
 
     def _script(self, atoms: list[Atom], kind: str) -> None:
-        arg = self.argument()
-        script, box = _join(arg)
+        global _DEPTH
+        _DEPTH += 1
+        try:
+            arg = self.argument()
+            script, box = _join(arg)
+        finally:
+            _DEPTH -= 1
         base = atoms.pop() if atoms else Atom("{}", Box(0, 0.72, 0.2))
         s = 0.7
         b = base.box
-        if base.kind == "op" and base.script in ("sum", "prod", "coprod", "bigcup", "bigcap", "lim"):
+        limits = base.kind == "op" and base.script in ("sum", "prod", "coprod", "bigcup", "bigcap", "lim")
+        if _SUNEUNG and script and not limits:
+            # 평가원 원본은 첨자가 글자에서 조금 더 떨어져 있다 (0.3 mm)
+            script = "`" + script
+            box = Box(box.w + _Q, box.a, box.d)
+        if limits:
             # 위아래 첨자
             w = max(b.w, box.w * s)
             if kind == "^":
@@ -327,7 +355,7 @@ class _Parser:
             else:
                 nb = Box(w, b.a, b.d + box.h * s + 0.05)
         elif kind == "^":
-            nb = Box(b.w + box.w * s + 0.06, max(b.a, 0.42 + box.h * s), b.d)
+            nb = Box(b.w + box.w * s + 0.06, max(b.a, 0.30 + box.h * s), b.d)
         else:
             nb = Box(b.w + box.w * s + 0.06, b.a, max(b.d, box.h * s - 0.2))
         base_script = base.script
@@ -339,7 +367,7 @@ class _Parser:
                 kind == "_" and "^{" in base_script and "_{" not in base_script
             ):
                 nb.w = b.w + max(0.0, box.w * s - _last_script_w(base))
-        new_kind = "op" if base.kind == "op" else ("compound" if base.kind == "compound" else "ord")
+        new_kind = base.kind if base.kind in ("op", "compound", "fn") else "ord"
         atoms.append(Atom(f"{base_script} {kind}{{{script}}}", nb, new_kind))
         atoms[-1]._script_w = box.w * s  # type: ignore[attr-defined]
 
@@ -415,7 +443,7 @@ class _Parser:
         if name in ("frac", "dfrac", "tfrac", "cfrac"):
             num, nbox = _join(self.argument())
             den, dbox = _join(self.argument())
-            w = max(nbox.w, dbox.w) + 0.3
+            w = max(nbox.w, dbox.w) + 0.45
             return Atom(f"{{{num}}} over {{{den}}}", Box(w, 0.3 + 0.12 + nbox.h, max(0.0, dbox.h + 0.12 - 0.3)),
                         "compound")
         if name in ("binom", "dbinom", "tbinom"):
@@ -431,7 +459,7 @@ class _Parser:
                 idx, xbox = _join(index)
                 return Atom(f"root {{{idx}}} of {{{inner}}}", Box(ibox.w + 0.8 + xbox.w * 0.6, ibox.a + 0.2, ibox.d + 0.05),
                             "compound")
-            return Atom(f"sqrt {{{inner}}}", Box(ibox.w + 0.8, ibox.a + 0.2, ibox.d + 0.05), "compound")
+            return Atom(f"sqrt {{{inner}}}", Box(ibox.w + 1.1, ibox.a + 0.2, ibox.d + 0.05), "compound")
         if name in _ACCENTS:
             inner, ibox = _join(self.argument())
             return Atom(f"{_ACCENTS[name]} {{{inner}}}", Box(max(ibox.w, 0.5) + 0.05, ibox.a + 0.3, ibox.d), "compound")
@@ -465,7 +493,7 @@ class _Parser:
             return Atom(name, Box(1.0))
         if name in _FUNCTIONS:
             fn = "mod" if name == "bmod" else name
-            return Atom(fn, Box(sum(_letter_w(c, True) for c in fn) + 0.2), "fn")
+            return Atom(fn, Box(sum(_letter_w(c, True) for c in fn) - 0.05), "fn")
         if name in _SYMBOLS:
             sym, kind = _SYMBOLS[name]
             if kind in _KIND_W:
@@ -507,6 +535,10 @@ class _Parser:
         h = box.h
         dw = 0.3 + 0.1 * max(0.0, h - 1.0)
         w = box.w + (dw if open_d != "." else 0) + (dw if close_d != "." else 0)
+        if _SUNEUNG and " over " in script and open_d != "." and close_d != ".":
+            # 분수가 든 큰 괄호: 원본은 안쪽이 왼쪽 0.5 mm, 오른쪽 1 mm 더 넓다
+            script = f"`{script} ``"
+            w += 3 * _Q
         return Atom(f"left {open_d} {script} right {close_d}", Box(w, box.a + 0.08, box.d + 0.08), "compound")
 
     def environment(self) -> Atom:
@@ -552,8 +584,35 @@ class _Parser:
             width += 0.9
         elif kind == "cases":
             width += 0.6
+        if _SUNEUNG and kind == "cases":
+            return self._suneung_cases(rows, ncols, col_w, width)
         body = " # ".join(" & ".join(s for s, _ in r) for r in rows)
         return Atom(f"{kind}{{{body}}}", Box(width, total_h / 2 + 0.3, max(0.2, total_h / 2 - 0.3)), "compound")
+
+    @staticmethod
+    def _suneung_cases(rows: list[list[tuple[str, Box]]], ncols: int, col_w: list[float], width: float) -> Atom:
+        """평가원 cases: 줄 사이 빈 줄 하나(원본 줄 간격 9 mm), 중괄호 뒤 3.8 mm, 열 사이 4.8 mm.
+
+        한글은 칸을 세로 가운데에 놓으므로, 지수에 분수가 있는 칸처럼 위로 높은 칸이 있으면
+        같은 줄의 다른 칸에 보이지 않는 높이(빈 atop 첨자)를 붙여 기준선을 맞춘다.
+        """
+        out = []
+        total_h = 0.0
+        for r in rows:
+            top = max(b.a for _, b in r)
+            cells = []
+            for c, (sc, b) in enumerate(r):
+                if sc and top - b.a > 0.35:
+                    sc += " {} ^{{~} atop {~}}"
+                cells.append(("````" if c == 0 else "~~`") + (" " + sc if sc else ""))
+            cells += ["~~`"] * (ncols - len(r))
+            out.append(" & ".join(cells))
+            total_h += max(b.h for _, b in r) + 0.3
+        gap_row = " & ".join([""] * ncols).strip()
+        body = f" # {gap_row} # ".join(out)
+        total_h += 1.16 * (len(rows) - 1)
+        width += 4 * _Q + (ncols - 1) * (2 * 0.515 + _Q)
+        return Atom(f"cases{{{body}}}", Box(width, total_h / 2 + 0.3, max(0.2, total_h / 2 - 0.3)), "compound")
 
     def raw_until(self, end: str) -> None:
         while self.i < len(self.t) and self.t[self.i] != end:
@@ -565,21 +624,79 @@ def _last_script_w(atom: Atom) -> float:
     return getattr(atom, "_script_w", 0.0)
 
 
+def _scripted(atom: Atom) -> bool:
+    return "^{" in atom.script or "_{" in atom.script
+
+
+def _grow_parens(atoms: list[Atom]) -> list[Atom]:
+    """짝이 맞는 ( ) 를 left ( … right ) 로.
+
+    평가원 원본의 괄호는 한글 left/right 괄호와 같은 11.3pt(속에 x² 이 있으면 13pt)이고
+    괄호 안쪽 간격도 같다. 첨자 안 괄호는 보통 괄호 그대로.
+    """
+    if _DEPTH:
+        return atoms
+    atoms = list(atoms)
+    stack: list[int] = []
+    for i, atom in enumerate(atoms):
+        if atom.kind == "open" and atom.script == "(":
+            stack.append(i)
+        elif atom.kind == "close" and atom.script == ")" and stack:
+            j = stack.pop()
+            atoms[j] = Atom("left (", Box(atoms[j].box.w + 0.03, 0.8, 0.27), "open")
+            atoms[i] = Atom("right )", Box(atoms[i].box.w + 0.03, 0.8, 0.27), "close")
+    return atoms
+
+
+def _plain_eq(atoms: list[Atom]) -> bool:
+    """'y=f(x)', 'y=x' 처럼 짧은 식 — 원본은 = 뒤를 띄우지 않았다."""
+    if len(atoms) < 3 or atoms[1].script != "=":
+        return False
+    letter = lambda a: a.kind in ("ord", "fn") and len(a.script) == 1 and a.script.isalpha()  # noqa: E731
+    if not letter(atoms[0]) or not letter(atoms[2]):
+        return False
+    rest = atoms[3:]
+    return not rest or (rest[0].kind == "open" and all(a.kind not in ("bin", "rel") for a in rest))
+
+
 def _join(atoms: list[Atom]) -> tuple[str, Box]:
     parts: list[str] = []
     boxes: list[Box] = []
     prev: Atom | None = None
+    plain_eq = False
+    if _SUNEUNG:
+        atoms = _grow_parens(atoms)
+        plain_eq = _plain_eq(atoms)
     for atom in atoms:
         if atom.kind == "newline":
             parts.append("#")
             continue
         script = atom.script
+        extra = 0.0
+        if _SUNEUNG:
+            binary = prev is not None and prev.kind not in ("bin", "rel", "open", "punct", "op")
+            if atom.kind == "rel" and script == "=":
+                if plain_eq:
+                    pass
+                elif prev is not None and prev.script == "right )":
+                    # left/right 괄호 뒤에서는 한글이 관계 기호 간격을 빼므로 ` 로 되살린다
+                    script, extra = "`=`", 2 * _Q
+                else:
+                    script, extra = "=`", _Q
+            elif script == "left (" and prev is not None and len(prev.script) == 1 and prev.script.isalpha():
+                script, extra = "`left (", _Q
+            elif atom.kind == "rel" and script == "->":
+                script, extra = "`-> `", 2 * _Q
+            elif atom.kind == "bin" and script in ("+", "-") and binary and not _scripted(prev):
+                script, extra = "`" + script, _Q
+            elif atom.kind == "fn" and prev is not None and prev.script.isdigit():
+                script, extra = "`" + script, _Q
         # 글자 낱낱이 띄어 써서 'in', 'pi' 같은 예약어로 읽히지 않게 한다
         if prev is not None and atom.kind == "bin" and prev.kind in ("bin", "rel", "open", "punct", "op"):
             # 단항 부호(-x)는 간격이 좁다
             boxes.append(Box(0.6))
         else:
-            boxes.append(atom.box)
+            boxes.append(Box(atom.box.w + extra, atom.box.a, atom.box.d))
         parts.append(script)
         prev = atom
     if atoms and atoms[0].kind == "bin" and boxes:
@@ -588,8 +705,20 @@ def _join(atoms: list[Atom]) -> tuple[str, Box]:
     return " ".join(p for p in parts if p != ""), box
 
 
-def latex_to_hwp(latex: str) -> Equation:
-    """LaTeX 수식(달러 기호 없이)을 한글 수식으로 바꾼다."""
+def latex_to_hwp(latex: str, style: str = "") -> Equation:
+    """LaTeX 수식(달러 기호 없이)을 한글 수식으로 바꾼다.
+
+    style="suneung" 이면 평가원 수능 문제지처럼 손 간격을 넣는다 (위 _SUNEUNG 설명).
+    """
+    global _SUNEUNG
+    old, _SUNEUNG = _SUNEUNG, style in ("suneung", "수능")
+    try:
+        return _latex_to_hwp(latex)
+    finally:
+        _SUNEUNG = old
+
+
+def _latex_to_hwp(latex: str) -> Equation:
     src = latex.strip()
     if not src:
         return Equation("", 0, 0.72, 0.2)
