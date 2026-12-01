@@ -153,7 +153,7 @@ def _letter_w(ch: str, upright: bool = False) -> float:
     return 0.5
 
 
-_KIND_W = {"bin": 0.62 + 0.36, "rel": 0.7 + 0.5, "punct": 0.3 + 0.2}
+_KIND_W = {"bin": 0.62 + 0.36, "rel": 0.7 + 0.5, "punct": 0.3 + 0.1}
 _GLYPH_W = {"->": 1.1, "<-": 1.1, "<->": 1.3, "Rightarrow": 1.1, "Leftarrow": 1.1, "LRARROW": 1.3,
             "mapsto": 1.1, "EXARROW": 1.2, "~|~": 0.6, "cdots": 1.0, "ldots": 1.0, "inf": 0.75,
             "VERT": 0.35, "LBRACE": 0.45, "RBRACE": 0.45, "LANGLE": 0.4, "RANGLE": 0.4,
@@ -184,10 +184,17 @@ class Equation:
     warnings: list[str] = field(default_factory=list)
 
     def size(self, base_unit: int) -> tuple[int, int, int]:
-        """(너비, 높이, baseLine%) — base_unit 은 1/100 pt (10pt = 1000)."""
-        a = max(self.ascent, 0.78)
-        d = max(self.descent, 0.22)
-        width = round((self.width * 1.08 + 0.15) * base_unit)
+        """(너비, 높이, baseLine%) — base_unit 은 1/100 pt (10pt = 1000).
+
+        한글은 불러올 때 수식 크기를 다시 계산하지 않고 저장된 값을 그대로
+        줄 높이에 쓴다. 그래서 한글 2022 가 실제로 계산한 값(글자 하나 =
+        높이 0.968em, baseLine 87%)에 맞춰 보정한다.
+        """
+        a = max(self.ascent + 0.06, 0.84)
+        d = self.descent
+        d = d - 0.13 * min(max((0.6 - d) / 0.15, 0.0), 1.0)
+        d = max(d, 0.13)
+        width = round((self.width * 1.044 - 0.06) * base_unit)
         height = round((a + d) * base_unit)
         return max(width, 100), max(height, 100), round(a / (a + d) * 100)
 
@@ -327,7 +334,7 @@ class _Parser:
             else:
                 nb = Box(w, b.a, b.d + box.h * s + 0.05)
         elif kind == "^":
-            nb = Box(b.w + box.w * s + 0.06, max(b.a, 0.42 + box.h * s), b.d)
+            nb = Box(b.w + box.w * s + 0.06, max(b.a, 0.30 + box.h * s), b.d)
         else:
             nb = Box(b.w + box.w * s + 0.06, b.a, max(b.d, box.h * s - 0.2))
         base_script = base.script
@@ -415,7 +422,7 @@ class _Parser:
         if name in ("frac", "dfrac", "tfrac", "cfrac"):
             num, nbox = _join(self.argument())
             den, dbox = _join(self.argument())
-            w = max(nbox.w, dbox.w) + 0.3
+            w = max(nbox.w, dbox.w) + 0.45
             return Atom(f"{{{num}}} over {{{den}}}", Box(w, 0.3 + 0.12 + nbox.h, max(0.0, dbox.h + 0.12 - 0.3)),
                         "compound")
         if name in ("binom", "dbinom", "tbinom"):
@@ -431,7 +438,7 @@ class _Parser:
                 idx, xbox = _join(index)
                 return Atom(f"root {{{idx}}} of {{{inner}}}", Box(ibox.w + 0.8 + xbox.w * 0.6, ibox.a + 0.2, ibox.d + 0.05),
                             "compound")
-            return Atom(f"sqrt {{{inner}}}", Box(ibox.w + 0.8, ibox.a + 0.2, ibox.d + 0.05), "compound")
+            return Atom(f"sqrt {{{inner}}}", Box(ibox.w + 1.1, ibox.a + 0.2, ibox.d + 0.05), "compound")
         if name in _ACCENTS:
             inner, ibox = _join(self.argument())
             return Atom(f"{_ACCENTS[name]} {{{inner}}}", Box(max(ibox.w, 0.5) + 0.05, ibox.a + 0.3, ibox.d), "compound")
@@ -465,7 +472,7 @@ class _Parser:
             return Atom(name, Box(1.0))
         if name in _FUNCTIONS:
             fn = "mod" if name == "bmod" else name
-            return Atom(fn, Box(sum(_letter_w(c, True) for c in fn) + 0.2), "fn")
+            return Atom(fn, Box(sum(_letter_w(c, True) for c in fn) - 0.05), "fn")
         if name in _SYMBOLS:
             sym, kind = _SYMBOLS[name]
             if kind in _KIND_W:

@@ -84,6 +84,7 @@ class CharStyle:
     border_fill: int = 2  # 글자 테두리 (2 = 없음)
     ratio: int | None = None  # 장평(%) — None 이면 글꼴별 설정(font_ratio)
     spacing: int | None = None  # 자간(%) — None 이면 글꼴별 설정(font_spacing)
+    rel_size: int = 100  # 상대 크기(%) — 글자는 size×rel_size 로 보이지만 줄 높이는 size 기준
 
 
 @dataclass(frozen=True)
@@ -293,7 +294,7 @@ class StyleRegistry:
                 f"<hh:fontRef {refs}/>",
                 f"<hh:ratio {_all_langs(_clamp(cs.ratio, 50, 200)) if cs.ratio is not None else per_lang(self.font_ratio, 100, 50, 200)}/>",
                 f"<hh:spacing {_all_langs(_clamp(cs.spacing, -50, 50)) if cs.spacing is not None else per_lang(self.font_spacing, 0, -50, 50)}/>",
-                f"<hh:relSz {_all_langs(100)}/>",
+                f"<hh:relSz {_all_langs(_clamp(cs.rel_size, 10, 250))}/>",
                 f"<hh:offset {_all_langs(0)}/>",
             ]
             if cs.italic:

@@ -283,8 +283,9 @@ def template_from_dict(data: dict) -> Template:
         styles[int(key)] = _apply(HeadingStyle(), spec, f"heading.{key}", w)
     theme = replace(theme, heading_styles=styles)
     theme = _apply(theme, dict(data.pop("equation", {})), "equation", w,
-                   rename={"font": "equation_font", "size": "equation_size"},
-                   convert={"equation_size": lambda v: float(v) or None})
+                   rename={"font": "equation_font", "size": "equation_size", "margin": "equation_margin"},
+                   convert={"equation_size": lambda v: float(v) or None,
+                            "equation_margin": lambda v: (float(v[0]), float(v[1]))})
     theme = _apply(theme, dict(data.pop("table", {})), "table", w,
                    rename={"border_color": "table_border_color", "header_background": "table_header_background",
                            "style": "table_style", "rule_color": "table_rule_color",

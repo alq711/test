@@ -41,9 +41,10 @@ def test_aliases():
 def test_first_page_title_and_fonts():
     doc = build_textbook(_exam(), template="모의고사")
     sec, head = _section(doc)
-    assert "2027학년도 대학수학능력시험 9월 모의평가 문제지" in sec
+    text = re.sub(r"<[^>]+>", "", sec)  # 제목 빈칸은 장평이 달라 따로 run
+    assert "2027학년도 대학수학능력시험 9월 모의평가 문제지" in text
     assert "<hp:rect " in sec and 'ratio="50"' in sec  # 제 2 교시 둥근 상자
-    assert "제 2 교시" in sec and "홀수형" not in sec  # 2028 예시문항엔 홀수형 상자 없음
+    assert "제 2 교시" in text and "홀수형" not in text  # 2028 예시문항엔 홀수형 상자 없음
     # 한글 = 신명 중명조, 영문·기호 = 한양신명조
     fonts = dict(re.findall(r'<hh:font id="(\d+)" face="([^"]+)" type="HFT"', head))
     body = [k for k, v in fonts.items() if v == "신명 중명조"][0]
@@ -51,7 +52,7 @@ def test_first_page_title_and_fonts():
     assert f'<hh:fontRef hangul="{body}" latin="{latin}"' in head
     assert '<hh:slash type="CENTER"' in head  # 꼬리말 쪽/전체 칸
     assert 'numType="TOTAL_PAGE"' in sec
-    assert "5 지 선 다 형" in sec
+    assert ">5지선다형<" in sec
     assert "확인 사항" in sec
 
 
@@ -113,7 +114,7 @@ def test_fixed_layout_2028():
 def test_fixed_layout_2028_labels():
     doc = build_textbook(_exam(30), template="모의고사")
     sec, _ = _section(doc)
-    assert sec.count(">5 지 선 다 형<") == 1 and sec.count(">단 답 형<") == 1
+    assert sec.count(">5지선다형<") == 1 and sec.count(">단답형<") == 1
 
 
 def test_fixed_layout_2027_with_subject():
@@ -135,3 +136,32 @@ def test_quote_becomes_condition_box():
     tbl = sec.rfind("<hp:tbl ", 0, i)
     assert tbl != -1 and sec.find("(나)", i) < sec.find("</hp:tbl>", tbl)  # (가)·(나) 같은 상자 안
     assert "길게 이어진다." in sec
+
+
+def test_pixel_match_details_2028():
+    """2028 예시문항과 겹쳐 맞춘 값들: 번호 상대 크기, 어절 줄 바꿈, 안내 글, 1번 보기 너비."""
+    md = _exam().replace(":::\n\\5지선다형", "안내: 이 문제지에 관한 저작권은 출제자에게 있습니다.\n:::\n\\5지선다형", 1)
+    doc = build_textbook(md, template="모의고사")
+    sec, head = _section(doc)
+    # 번호는 13.8pt 로 보이되 줄 높이는 본문(11.5pt) 기준 → height 1150 + relSz 120
+    assert re.search(r'<hh:charPr id="\d+" height="1150"[^>]*>(?:(?!</hh:charPr>).)*relSz hangul="120"', head, re.S)
+    # 문제 글: 왼쪽 정렬 + 어절 단위 줄 바꿈
+    assert 'breakNonLatinWord="BREAK_WORD"' in head
+    # '::: 시험지' 의 안내 글이 꼬리말에 들어간다 (꼬리말을 안내 글 읽은 뒤에 만듦)
+    footer = sec[sec.index("<hp:footer"):sec.index("</hp:footer>")]
+    assert "출제자에게" in footer
+    # 1번 보기 표는 2단 너비 (첫 문제 전에 2단이 시작됨)
+    widths = [int(w) for w in re.findall(r'<hp:tbl [^>]*rowCnt="1" colCnt="5"[^>]*>\s*<hp:sz width="(\d+)"', sec)]
+    t = load_template("모의고사")
+    assert widths and max(widths) < t.page.text_width // 2
+
+
+def test_short_answer_label_box_is_narrower():
+    from hwpxwriter import units
+
+    sec, _ = _section(build_textbook(_exam(n_common=22), template="모의고사"))
+    def box_width(label):
+        tc = re.search(r'<hp:tc [^>]*>(?:(?!<hp:tc ).)*?>' + label + r'<(?:(?!</hp:tc>).)*</hp:tc>', sec, re.S).group(0)
+        return int(re.search(r'<hp:cellSz width="(\d+)"', tc).group(1))
+    assert box_width("5지선다형") == units.mm(39)
+    assert box_width("단답형") == units.mm(28)  # 원본 2028: 단답형 상자가 더 좁다

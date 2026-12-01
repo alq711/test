@@ -72,6 +72,9 @@ class Run:
     border: str | None = None  # 글자 테두리 색 (예: '주의' 꼬리표)
     ratio: int | None = None  # 장평(%) (None = 글꼴별 설정)
     spacing: int | None = None  # 자간(%) (None = 글꼴별 설정)
+    # 줄 높이를 정할 때 쓸 크기(pt). size 보다 작게 주면 글자는 size 로 보이되(한글 '상대 크기')
+    # 줄 간격은 line_size 글자처럼 잡힌다 (수능 문제 번호: 13.8pt 로 보이지만 줄은 본문 11.5pt 기준)
+    line_size: float | None = None
 
 
 Content = Union[str, Run, Sequence[Union[str, Run]]]
@@ -147,6 +150,7 @@ class Theme:
     list_indent: float = 18.0  # 목록 한 단계 들여쓰기 (pt)
     equation_font: str = "HancomEQN"  # 한글 수식 글꼴 (옛 모양: HYhwpEQ)
     equation_size: float | None = None  # 수식 글자 크기 pt (None = 주변 글자 크기)
+    equation_margin: tuple[float, float] = (0.2, 0.2)  # 글 속 수식 바깥 여백 왼쪽·오른쪽 (mm)
     choice_symbols: tuple[str, ...] = ("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩")
     bullet_color: str | None = None  # 글머리표 색
     display_align: str = "center"  # $$수식$$ 정렬
@@ -551,6 +555,9 @@ class HwpxDocument:
             updates["color"] = normalize_color(run.color)
         if run.size:
             updates["size"] = float(run.size)
+            if run.line_size and run.line_size < run.size:
+                updates["size"] = float(run.line_size)
+                updates["rel_size"] = min(round(run.size / run.line_size * 100), 250)
         if run.font:
             updates["font"] = run.font
         if run.highlight:
@@ -582,7 +589,8 @@ class HwpxDocument:
             f'<hp:sz width="{width}" widthRelTo="ABSOLUTE" height="{height}" heightRelTo="ABSOLUTE" protect="0"/>'
             '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" '
             'vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>'
-            '<hp:outMargin left="56" right="56" top="0" bottom="0"/>'
+            f'<hp:outMargin left="{units.mm(self.theme.equation_margin[0])}" '
+            f'right="{units.mm(self.theme.equation_margin[1])}" top="0" bottom="0"/>'
             "<hp:shapeComment>수식입니다.</hp:shapeComment>"
             f"<hp:script>{escape(eq.script)}</hp:script>"
             "</hp:equation>"
@@ -954,8 +962,12 @@ class HwpxDocument:
 
     @contextmanager
     def style_scope(self, *, font: str | None = None, size: float | None = None, line_spacing: int | None = None,
-                    color: str | None = None, paragraph_spacing: float | None = None) -> Iterator[None]:
-        """안쪽 본문 글자·문단 모양을 잠시 바꾼다 (예: 문제는 명조, 해설은 작게)."""
+                    color: str | None = None, paragraph_spacing: float | None = None,
+                    align: str | None = None, word_wrap: bool | None = None) -> Iterator[None]:
+        """안쪽 본문 글자·문단 모양을 잠시 바꾼다 (예: 문제는 명조, 해설은 작게).
+
+        align: 문단 정렬 ('left', 'justify' …). word_wrap=True: 한글을 어절 단위로 줄 바꿈.
+        """
         saved = (self._body_char, self._body_para)
         char_changes: dict[str, object] = {}
         if font:
@@ -969,6 +981,10 @@ class HwpxDocument:
             para_changes["line_spacing"] = int(line_spacing)
         if paragraph_spacing is not None:
             para_changes["space_after"] = units.pt(paragraph_spacing)
+        if align:
+            para_changes["align"] = normalize_align(align)
+        if word_wrap is not None:
+            para_changes["break_non_latin_word"] = "BREAK_WORD" if word_wrap else "KEEP_WORD"
         self._body_char = replace(self._body_char, **char_changes)
         self._body_para = replace(self._body_para, **para_changes)
         try:
