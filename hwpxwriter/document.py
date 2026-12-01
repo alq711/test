@@ -152,6 +152,7 @@ class Theme:
     display_align: str = "center"  # $$수식$$ 정렬
     display_background: str | None = None  # $$수식$$ 줄 배경색
     display_indent: float = 0.0  # $$수식$$ 왼쪽 들여쓰기 (mm)
+    display_space: float = 0.0  # $$수식$$ 줄 위·아래에 더 띄울 간격 (mm, 배경 없을 때)
     table_style: str = "grid"  # grid: 모든 칸 테두리 / booktabs: 위·아래 굵은 선만
     table_rule_color: str = "#000000"  # booktabs 굵은 선 색
     table_row_line_color: str | None = None  # booktabs 행 사이 가는 선 색 (None = 없음)
@@ -920,6 +921,9 @@ class HwpxDocument:
         background = background if background is not None else t.display_background
         indent = t.display_indent if indent is None else indent
         para = replace(self._body_para, align=align, left=units.mm(indent))
+        if t.display_space and not background:
+            gap = units.mm(t.display_space)
+            para = replace(para, space_before=para.space_before + gap, space_after=para.space_after + gap)
         if background:
             # 배경은 위/아래 간격까지 칠해지므로 간격 = 안쪽 여백, 바깥 흰 틈은 뒤 빈 문단으로
             bf = self.styles.border(BorderFill(fill=normalize_color(background)))

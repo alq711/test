@@ -45,9 +45,10 @@ spacing = { "신명 중명조" = -3, "한양신명조" = -3 }
 font = "HYhwpEQ"              # 수능 시험지 수식 글꼴 (옛 한글 수식 모양)
 size = 11
 display_align = "left"
+display_space = 4             # 가운데 수식 줄 위·아래로 더 띄움 (원본: 글 줄과 수식 사이 흰 틈 6.5 mm)
 
 [choices]
-space_before = 3.5            # 문제 글 ~ 보기 ①~⑤ (mm)
+space_before = 4              # 문제 글 ~ 보기 ①~⑤ (mm)
 pad_left = 0
 
 [problem]
